@@ -1,5 +1,5 @@
 export const NOTIFICATION_DEPARTMENTS = Object.freeze({
-  ovb1: 'ОВБ-1', ovb2: 'ОВБ-2', petl: 'ПЭТЛ',
+  ovb1: 'ОВБ-1', petl: 'ПЭТЛ',
 })
 
 export function notificationDepartmentLabel(department) {

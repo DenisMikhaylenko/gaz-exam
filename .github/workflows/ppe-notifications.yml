@@ -14,7 +14,6 @@ on:
         type: choice
         options:
           - ovb1
-          - ovb2
           - petl
       mode:
         description: 'Безопасный режим проверки или адресной отправки'
@@ -48,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        department: ${{ github.event_name == 'schedule' && fromJSON('["ovb1","ovb2","petl"]') || fromJSON(format('["{0}"]', inputs.department)) }}
+        department: ${{ github.event_name == 'schedule' && fromJSON('["ovb1","petl"]') || fromJSON(format('["{0}"]', inputs.department)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
