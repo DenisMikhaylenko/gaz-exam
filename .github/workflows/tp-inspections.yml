@@ -1,0 +1,58 @@
+name: OVB-1 planned TP inspections
+
+on:
+  schedule:
+    # 08:15 Asia/Yekaterinburg (UTC+5). Send only when today's date matches the confirmed table.
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'preview/validate без доставки, test одному сотруднику или scheduled только за сегодня'
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - validate
+          - test
+          - scheduled
+      employee:
+        description: 'Для адресного test: сотрудник ОВБ-1, например emp-006'
+        required: false
+        default: ''
+        type: string
+      date:
+        description: 'Дата YYYY-MM-DD только для preview/validate/test'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: tp-inspections-reminder
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+      TP_INSPECTION_MODE: ${{ github.event_name == 'schedule' && 'scheduled' || inputs.mode }}
+      TP_INSPECTION_DATE: ${{ github.event_name == 'workflow_dispatch' && inputs.date || '' }}
+      TP_INSPECTION_EMPLOYEE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'test' && inputs.employee || '' }}
+    steps:
+      - name: Checkout public automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Use Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: automation/ppe/package-lock.json
+      - name: Install notification runtime
+        run: npm ci --prefix automation/ppe --ignore-scripts --no-audit --no-fund
+      - name: Run TP inspection reminder
+        run: node automation/ppe/tpInspectionCli.js
