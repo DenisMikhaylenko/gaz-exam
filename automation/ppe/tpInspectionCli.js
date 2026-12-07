@@ -5,6 +5,7 @@ import { getFirestore } from 'firebase-admin/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 import { resolveNotificationDate } from './notificationDate.js'
 import { tpInspectionPlan } from './tpInspectionSchedule.js'
+import { waitForTpInspectionTime } from './tpInspectionDeliveryTime.js'
 import { runTpInspectionReminder } from './runTpInspectionReminder.js'
 import { validateOvb1ReminderOptions } from './runOvb1Reminder.js'
 
@@ -19,6 +20,10 @@ const employeeId = option('--employee') || String(process.env.TP_INSPECTION_EMPL
 validateOvb1ReminderOptions({ delivery, department: 'ovb1', employeeId })
 const dateKey = resolveNotificationDate({ delivery, requestedDate })
 const plan = tpInspectionPlan(dateKey)
+if (plan.substations.length && !await waitForTpInspectionTime({ dateKey, delivery })) {
+  console.log(JSON.stringify({ status: 'skipped', dateKey, reason: 'outside-inspection-delivery-window' }))
+  process.exit(0)
+}
 let app
 try {
   let db, messaging

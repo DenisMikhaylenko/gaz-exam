@@ -80,3 +80,29 @@ jobs:
 
       - name: Run PPE notification job
         run: node automation/ppe/ppeNotificationsCli.js
+
+  tp-inspections:
+    # Работает и от существующего внешнего вызова cron-job.org в 08:00.
+    # Preview, validate, адресные test и вызовы ПЭТЛ общую рассылку ТП не запускают.
+    if: github.event_name == 'schedule' || (inputs.mode == 'scheduled' && inputs.department == 'ovb1' && !inputs.date)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: tp-inspections-reminder
+      cancel-in-progress: false
+    env:
+      FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+      TP_INSPECTION_MODE: scheduled
+    steps:
+      - name: Checkout public automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Use Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: automation/ppe/package-lock.json
+      - name: Install notification runtime
+        run: npm ci --prefix automation/ppe --ignore-scripts --no-audit --no-fund
+      - name: Wait until 08:15 and run TP inspection reminder
+        run: node automation/ppe/tpInspectionCli.js

@@ -13,7 +13,6 @@ export function tpInspectionMessage(dateKey) {
   const title = 'Плановый осмотр ТП'
   const body = [
     `Сегодня по графику: ${plan.substations.join(', ')}.`,
-    ...plan.notes,
     'После осмотра сделайте запись в оперативном журнале.',
   ].join(' ')
   return {

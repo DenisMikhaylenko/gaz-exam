@@ -24,7 +24,6 @@ export const TP_INSPECTION_GROUPS = Object.freeze([
     id: 'tp58',
     substations: ['58ТП-20', '58ТП-21'],
     daysByMonth: [[1,11,21,31],[10,20],[2,12,22],[1,11,21],[1,11,21,31],[10,20,30],[10,20,30],[9,19,29],[8,18,28],[8,18,28],[7,17,27],[7,17,27]],
-    note: 'Одновременно проведите осмотр глубинного заземлителя на ПС-110/10кВ «ГКС».',
   },
 ].map(group => Object.freeze({
   ...group,
@@ -41,6 +40,5 @@ export function tpInspectionPlan(dateKey) {
     dateKey, supported,
     groupIds: groups.map(group => group.id),
     substations: groups.flatMap(group => [...group.substations]),
-    notes: groups.flatMap(group => group.note ? [group.note] : []),
   }
 }
