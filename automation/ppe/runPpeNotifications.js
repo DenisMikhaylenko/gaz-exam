@@ -1,5 +1,4 @@
 import { FieldValue } from 'firebase-admin/firestore'
-import { notificationTtlForDate } from './notificationDate.js'
 import {
   buildPpeNotification,
   collectEligiblePpeFids,
@@ -17,6 +16,20 @@ const INVALID_INSTALLATION_ERRORS = new Set([
   'messaging/invalid-registration-token',
   'messaging/registration-token-not-registered',
 ])
+
+// Daily PPE reminders belong to the local workday, even if an external timer
+// starts the workflow at night. No production marker is acquired outside it.
+export function ppeDeliveryWindow(dateKey, now = Date.now()) {
+  if (daysUntilDate(dateKey, dateKey) !== 0) throw new Error('Invalid PPE notification date.')
+  const timestamp = Number(now)
+  if (!Number.isFinite(timestamp)) throw new Error('Invalid PPE delivery time.')
+  const opensAt = Date.parse(dateKey + 'T08:00:00+05:00')
+  const closesAt = Date.parse(dateKey + 'T19:00:00+05:00')
+  return {
+    allowed: timestamp >= opensAt && timestamp < closesAt,
+    ttl: Math.max(0, Math.min(PPE_NOTIFICATION_TTL_MS, closesAt - timestamp)),
+  }
+}
 
 function chunks(values, size) {
   const result = []
@@ -100,7 +113,7 @@ export function ppeDeliveryStatus({
   return retryableFailureCount > 0 ? 'partial' : 'sent'
 }
 
-export function messageFor(notification, fids, dateKey, department = notification.data?.department || 'ovb1') {
+export function messageFor(notification, fids, dateKey, department = notification.data?.department || 'ovb1', { now = Date.now(), delivery = 'scheduled' } = {}) {
   const dailyKey = `ppe-${department}-${dateKey}`
   // ПЭТЛ принимает сообщение через onMessageReceived и повторно проверяет
   // подразделение на телефоне. notification-payload обходил бы эту проверку
@@ -116,7 +129,7 @@ export function messageFor(notification, fids, dateKey, department = notificatio
     android: {
       priority: 'high',
       collapseKey: dailyKey,
-      ttl: notificationTtlForDate(dateKey, PPE_NOTIFICATION_TTL_MS),
+      ttl: delivery === 'scheduled' ? ppeDeliveryWindow(dateKey, now).ttl : 5 * 60 * 1000,
       ...(!checkedOnDevice && { notification: {
         channelId: 'ppe_alerts',
         icon: 'ic_notification_update',
@@ -146,6 +159,7 @@ export async function runPpeNotifications({
   employeeId = '',
   source = 'manual',
   logger = console,
+  now = () => new Date(),
 }) {
   if (!db || !messaging) throw new Error('Firestore and Firebase Messaging are required.')
   if (daysUntilDate(dateKey, dateKey) !== 0) throw new Error('Invalid PPE notification date.')
@@ -157,6 +171,10 @@ export async function runPpeNotifications({
   }
 
   notificationDepartmentLabel(department)
+  if (delivery === 'scheduled' && !ppeDeliveryWindow(dateKey, now()).allowed) {
+    logger.info?.('PPE scheduled delivery skipped outside 08:00–19:00 Asia/Yekaterinburg', { dateKey, department })
+    return { status: 'outside-delivery-window', dateKey, department, delivery }
+  }
   const records = await loadDepartmentPpeData(db, department)
   if (!records.enabled) return { status: 'disabled', dateKey, department, delivery }
 
@@ -230,10 +248,18 @@ export async function runPpeNotifications({
 
     let successCount = 0
     let failureCount = 0
+    let attemptedDeviceCount = 0
+    let windowClosed = false
     const invalidFids = []
     for (const { fids: batchFids, guarded } of departmentDeliveryBatches(fids, devices, installations, department)) {
+      const sentAt = now()
+      if (tracksDailyRun && !ppeDeliveryWindow(dateKey, sentAt).allowed) {
+        windowClosed = true
+        break
+      }
+      attemptedDeviceCount += batchFids.length
       const response = await messaging.sendEachForMulticast(
-        withDepartmentDelivery(messageFor(notification, batchFids, dateKey), guarded),
+        withDepartmentDelivery(messageFor(notification, batchFids, dateKey, department, { now: sentAt, delivery }), guarded),
         delivery === 'validate',
       )
       successCount += response.successCount
@@ -276,7 +302,7 @@ export async function runPpeNotifications({
     const retryableFailureCount = tracksDailyRun
       ? Math.max(0, failureCount - invalidFids.length)
       : failureCount
-    const status = ppeDeliveryStatus({
+    const status = windowClosed ? 'outside-delivery-window' : ppeDeliveryStatus({
       delivery,
       hasNotification: true,
       eligibleDeviceCount: eligibleFids.length,
@@ -286,7 +312,7 @@ export async function runPpeNotifications({
       status,
       alertCount: alerts.length,
       deviceCount: eligibleFids.length,
-      attemptedDeviceCount: fids.length,
+      attemptedDeviceCount,
       completedDeviceCount: completedFids.size,
       completedFids: [...completedFids],
       successCount,
@@ -300,7 +326,7 @@ export async function runPpeNotifications({
       delivery,
       alertCount: alerts.length,
       deviceCount: eligibleFids.length,
-      attemptedDeviceCount: fids.length,
+      attemptedDeviceCount,
       successCount,
       failureCount,
       retryableFailureCount,
